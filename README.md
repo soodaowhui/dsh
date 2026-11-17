@@ -4,6 +4,14 @@
 
 UI 与交互照搬 [`dsh-plugin-balance`](https://github.com/Andrew111888/dsh-plugin-balance)：同一张悬浮卡片、可拖动、可折叠成小胶囊、悬停展开、亮暗主题自适应。
 
+## macOS 菜单栏版
+
+同一个数据来源、同一套凭据顺序，另有一个独立的 Swift / SwiftUI 菜单栏 App，见 [`macos/`](macos/)：默认在菜单栏显示一枚小胶囊（`● Kimi 3% · OC Go 7% · DeepSeek ¥60.37`），点一下弹出完整面板。它不依赖 DSH 运行。
+
+```bash
+cd macos && scripts/build.sh --run
+```
+
 ## 显示什么
 
 | 账户 | 数据来源 | 展示 |

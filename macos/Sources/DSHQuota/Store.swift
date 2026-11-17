@@ -1,0 +1,231 @@
+import Foundation
+import AppKit
+import Combine
+
+enum ConfigFile {
+    static var url: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("DSHQuota", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base.appendingPathComponent("config.json")
+    }
+
+    static func load() -> AppConfig {
+        guard let data = try? Data(contentsOf: url),
+              let config = try? JSONDecoder().decode(AppConfig.self, from: data)
+        else { return AppConfig() }
+        return config
+    }
+
+    static func save(_ config: AppConfig) {
+        guard let data = try? JSONEncoder().encode(config) else { return }
+        do {
+            try data.write(to: url, options: [.atomic])
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        } catch {
+            NSLog("DSHQuota: cannot save config: \(error.localizedDescription)")
+        }
+    }
+}
+
+@MainActor
+final class QuotaStore: ObservableObject {
+    @Published private(set) var snapshots: [AccountID: AccountSnapshot] = [:]
+    @Published private(set) var refreshing = false
+    @Published private(set) var updatedAt: Date?
+    @Published private(set) var available: Set<AccountID> = []
+    @Published private(set) var config: AppConfig = ConfigFile.load()
+    @Published var showSettings = false {
+        didSet { onChange?() }
+    }
+
+    private let credentials = CredentialStore()
+    private var timer: Timer?
+    private var bootstrapped = false
+
+    /// Called whenever something the menu-bar capsule shows has changed.
+    var onChange: (() -> Void)?
+
+    var enabledIDs: [AccountID] {
+        if let list = config.enabled {
+            let set = Set(list)
+            return AccountID.allCases.filter { set.contains($0.rawValue) }
+        }
+        return AccountID.allCases.filter { available.contains($0) }
+    }
+
+    var overallAccent: AccentKind {
+        let enabled = enabledIDs.compactMap { snapshots[$0] }
+        if enabled.isEmpty { return .neutral }
+        if enabled.contains(where: { $0.error != nil }) { return .error }
+        if enabled.contains(where: { $0.loading }) { return .warning }
+        let usage = enabled.filter { $0.kind == .usage }
+        if usage.isEmpty { return .success }
+        if usage.contains(where: { $0.worstPercent >= 95 }) { return .error }
+        if usage.contains(where: { $0.worstPercent >= 80 }) { return .warning }
+        return .success
+    }
+
+    var updatedText: String {
+        guard let updatedAt else { return "尚未刷新" }
+        return "更新于 " + Format.clock(updatedAt)
+    }
+
+    /// Segments for the menu-bar capsule: one per enabled account.
+    struct PillItem {
+        let short: String
+        let value: String
+        let accent: AccentKind
+    }
+
+    var pillItems: [PillItem] {
+        enabledIDs.map { id in
+            let snapshot = snapshots[id]
+            return PillItem(
+                short: id.short,
+                value: snapshot?.summaryValue ?? (snapshot?.error != nil ? "—" : "…"),
+                accent: snapshot?.accentKind ?? .neutral
+            )
+        }
+    }
+
+    func start() {
+        guard !bootstrapped else { return }
+        bootstrapped = true
+        Task { [weak self] in
+            await self?.bootstrap()
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.refresh(force: false)
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in self.onChange?() }
+        }
+    }
+
+    func bootstrap() async {
+        await detectAvailability()
+        await refresh(force: false)
+    }
+
+    private func detectAvailability() async {
+        let cfg = config
+        let store = credentials
+        var found: Set<AccountID> = []
+        await withTaskGroup(of: (AccountID, Bool).self) { group in
+            for id in AccountID.allCases {
+                group.addTask {
+                    let credential = await store.credential(for: id, config: cfg)
+                    return (id, credential != nil)
+                }
+            }
+            for await (id, ok) in group where ok {
+                found.insert(id)
+            }
+        }
+        available = found
+    }
+
+    func refresh(force: Bool) async {
+        guard !refreshing else { return }
+        let ids = enabledIDs
+        guard !ids.isEmpty else {
+            snapshots = [:]
+            onChange?()
+            return
+        }
+        refreshing = true
+        onChange?()
+
+        var pending = snapshots
+        for id in ids {
+            var snapshot = pending[id] ?? AccountSnapshot(id: id, kind: id.kind)
+            if snapshot.updatedAt == nil { snapshot.loading = true }
+            pending[id] = snapshot
+        }
+        snapshots = pending
+
+        let cfg = config
+        let store = credentials
+        let org = await store.organization(config: cfg)
+
+        await withTaskGroup(of: AccountSnapshot.self) { group in
+            for id in ids {
+                group.addTask {
+                    guard let credential = await store.credential(for: id, config: cfg) else {
+                        var snapshot = AccountSnapshot(id: id, kind: id.kind)
+                        snapshot.error = "未找到 \(id.title) 的凭据：在设置里填写 Key，或先登录对应的 CLI"
+                        return snapshot
+                    }
+                    return await Providers.fetch(
+                        account: id,
+                        credential: credential.value,
+                        org: org,
+                        label: credential.label
+                    )
+                }
+            }
+            for await snapshot in group {
+                snapshots[snapshot.id] = snapshot
+            }
+        }
+
+        updatedAt = Date()
+        refreshing = false
+        onChange?()
+    }
+
+    // MARK: - settings
+
+    func setEnabled(_ id: AccountID, _ enabled: Bool) {
+        var list = enabledIDs
+        if enabled {
+            if !list.contains(id) { list.append(id) }
+        } else {
+            list.removeAll { $0 == id }
+        }
+        let ordered = AccountID.allCases.filter { list.contains($0) }
+        config.enabled = ordered.map(\.rawValue)
+        ConfigFile.save(config)
+        Task { await refresh(force: true) }
+    }
+
+    func saveSettings(account: AccountID, key: String, org: String) {
+        var next = config
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            next.keys.removeValue(forKey: account.rawValue)
+        } else {
+            next.keys[account.rawValue] = trimmed
+        }
+        next.org = org.trimmingCharacters(in: .whitespacesAndNewlines)
+        var enabled = enabledIDs
+        if !enabled.contains(account) { enabled.append(account) }
+        next.enabled = AccountID.allCases.filter { enabled.contains($0) }.map(\.rawValue)
+        config = next
+        ConfigFile.save(next)
+        Task {
+            await detectAvailability()
+            await refresh(force: true)
+        }
+    }
+
+    func clearLocalKey(account: AccountID) {
+        var next = config
+        next.keys.removeValue(forKey: account.rawValue)
+        config = next
+        ConfigFile.save(next)
+        Task {
+            await detectAvailability()
+            await refresh(force: true)
+        }
+    }
+}
