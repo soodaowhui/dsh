@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "订阅用量与余额",
+    "description": "在输入框上方显示 Kimi For Coding、OpenCode、OpenCode Go 的订阅窗口用量（5 小时 / 每周 / 每月）和 DeepSeek 账户余额；同一张卡片里并排显示多个账户，可拖动位置、可折叠成小胶囊、自动适配亮暗主题。凭据优先取 DSH 凭据（KIMI_API_KEY / OPENCODE_API_KEY / DEEPSEEK_API_KEY），没有再复用本机 CLI 已登录的凭据：OpenCode 读 ~/.local/share/opencode/auth.json，Kimi 读 ~/.kimi-code/credentials/kimi-code.json，token 过期时用其中的 refresh token 续期并写回同一文件（仅当文件仍由同一个 refresh token 持有）。卡片上的开关按钮用于勾选要显示的账户，并可为任一账户填写浏览器本地 API Key；信息按钮展开每个窗口的进度条与重置时间。所有查询都经 DSH 宿主代理发出，密钥不会返回浏览器；其他服务商可在同一处按自定义额度接口填写基地址与路径。关闭插件后悬浮窗消失，DSH 的模型调用不受影响。",
+    "detail": "docs/DETAIL.md"
+  }
+}

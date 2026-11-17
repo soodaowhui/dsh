@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Plan usage and balance",
+    "description": "Shows Kimi For Coding, OpenCode, and OpenCode Go subscription window usage (5-hour, weekly, monthly) plus your DeepSeek account balance in a floating card above the composer. Several accounts share one card, which can be dragged, collapsed into a small pill, and follows the light or dark theme. Credentials come from DSH first (KIMI_API_KEY / OPENCODE_API_KEY / DEEPSEEK_API_KEY); when one is missing the plugin reuses the login your local CLI already stores: OpenCode reads ~/.local/share/opencode/auth.json, Kimi reads ~/.kimi-code/credentials/kimi-code.json and refreshes an expired token with its refresh token, writing the new token back only while the same refresh token still owns that file. The switch button on the card chooses which accounts to show and stores an optional browser-local API key; the info button expands each window's progress bar and reset time. Every lookup goes through the DSH host, so keys are never returned to the browser; other providers can be added as a custom quota endpoint with a base URL and path. Turning the plugin off removes the card and leaves DSH model calls untouched.",
+    "detail": "docs/DETAIL.en.md"
+  }
+}
