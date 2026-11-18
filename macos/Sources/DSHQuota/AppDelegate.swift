@@ -51,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard let self else { return }
             let accounts = self.store.enabledIDs.map(\.rawValue).joined(separator: ",")
-            let values = self.store.pillItems.map { "\($0.short)=\($0.value)" }.joined(separator: " ")
+            let values = self.store.pillItems.map(\.spoken).joined(separator: " | ")
             AppLog.write("first refresh: accounts=[\(accounts)] values=[\(values)]")
             if let image = self.statusItem?.button?.image {
                 AppLog.write("capsule now \(Int(image.size.width))x\(Int(image.size.height))")
@@ -74,11 +74,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updatePill() {
         guard let button = statusItem?.button else { return }
-        let appearance = button.effectiveAppearance
-        button.image = PillRenderer.image(for: store, appearance: appearance)
-        let values = store.pillItems.map { "\($0.short)=\($0.value)" }.joined(separator: " ")
-        let family = appearance.bestMatch(from: [.aqua, .darkAqua])?.rawValue ?? "unknown"
-        AppLog.write("capsule appearance=\(appearance.name.rawValue) family=\(family) size=\(Int(button.image?.size.width ?? 0))x18 values=[\(values)]")
+        button.image = PillRenderer.image(for: store, appearance: button.effectiveAppearance)
+        button.toolTip = store.pillTooltip
+        AppLog.write("capsule size=\(Int(button.image?.size.width ?? 0))x18 values=[\(store.pillItems.map(\.spoken).joined(separator: " | "))]")
     }
 
     @objc private func statusItemClicked() {

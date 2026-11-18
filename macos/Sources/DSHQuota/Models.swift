@@ -86,6 +86,17 @@ struct UsagePeriod: Identifiable, Equatable {
         default: return id.hasPrefix("budget-") ? "预算" : id
         }
     }
+
+    /// Compact label for the menu-bar capsule, where every window is listed.
+    var shortName: String {
+        if let label, !label.isEmpty { return label }
+        switch id {
+        case "rolling": return "5h"
+        case "weekly": return "周"
+        case "monthly": return "月"
+        default: return id.hasPrefix("budget-") ? "预算" : id
+        }
+    }
 }
 
 struct BalanceItem: Identifiable, Equatable {
@@ -164,6 +175,13 @@ struct AccountSnapshot: Equatable {
 
 enum AccentKind {
     case success, warning, error, accent, neutral
+
+    /// 已用百分比 -> 颜色：<80% 绿、80–95% 黄、≥95% 红
+    static func usage(_ percent: Double) -> AccentKind {
+        if percent >= 95 { return .error }
+        if percent >= 80 { return .warning }
+        return .success
+    }
 }
 
 // MARK: - Config

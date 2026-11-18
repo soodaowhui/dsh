@@ -1,7 +1,8 @@
 import AppKit
 
-/// The menu-bar capsule: a rounded pill with a status dot and one coloured value
-/// per enabled account.
+/// The menu-bar capsule: a rounded pill with a status dot plus, for every
+/// enabled account, every rate window that account reported
+/// (`Kimi 5h 3% 周 5%  ·  OC Go 5h 7% 周 2% 月 1%  ·  DeepSeek ¥60.37`).
 ///
 /// The menu bar is translucent and can be dark even in light mode, so the caller
 /// passes the status button's own appearance; colours are resolved against it
@@ -13,24 +14,10 @@ enum PillRenderer {
         let overall = store.overallAccent
         let resolved = appearance ?? NSApp?.effectiveAppearance ?? NSAppearance(named: .aqua)!
 
-        let nameFont = NSFont.systemFont(ofSize: 11, weight: .medium)
-        let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
-        let separatorFont = NSFont.systemFont(ofSize: 11, weight: .regular)
-
         // Layout is appearance independent (fixed fonts), so it can be measured here.
-        var measure = NSMutableAttributedString()
-        if items.isEmpty {
-            measure.append(NSAttributedString(string: "额度", attributes: [.font: nameFont]))
-        } else {
-            for (index, item) in items.enumerated() {
-                if index > 0 {
-                    measure.append(NSAttributedString(string: "  ·  ", attributes: [.font: separatorFont]))
-                }
-                measure.append(NSAttributedString(string: item.short + " ", attributes: [.font: nameFont]))
-                measure.append(NSAttributedString(string: item.value, attributes: [.font: valueFont]))
-            }
-        }
-        let textSize = measure.size()
+        let measureText = buildText(items: items, colored: false)
+        let textSize = measureText.size()
+
         let dotSize: CGFloat = 6
         let gap: CGFloat = 5
         let horizontalPadding: CGFloat = 9
@@ -59,30 +46,7 @@ enum PillRenderer {
                     height: dotSize
                 )).fill()
 
-                let text = NSMutableAttributedString()
-                if items.isEmpty {
-                    text.append(NSAttributedString(string: "额度", attributes: [
-                        .font: nameFont,
-                        .foregroundColor: Palette.secondary,
-                    ]))
-                } else {
-                    for (index, item) in items.enumerated() {
-                        if index > 0 {
-                            text.append(NSAttributedString(string: "  ·  ", attributes: [
-                                .font: separatorFont,
-                                .foregroundColor: Palette.secondary.withAlphaComponent(0.55),
-                            ]))
-                        }
-                        text.append(NSAttributedString(string: item.short + " ", attributes: [
-                            .font: nameFont,
-                            .foregroundColor: Palette.secondary,
-                        ]))
-                        text.append(NSAttributedString(string: item.value, attributes: [
-                            .font: valueFont,
-                            .foregroundColor: Palette.accent(for: item.accent),
-                        ]))
-                    }
-                }
+                let text = buildText(items: items, colored: true)
                 let size = text.size()
                 text.draw(at: NSPoint(
                     x: horizontalPadding + dotSize + gap,
@@ -92,5 +56,52 @@ enum PillRenderer {
             }
             return ok
         }
+    }
+
+    @MainActor
+    private static func buildText(items: [QuotaStore.PillItem], colored: Bool) -> NSAttributedString {
+        let nameFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+        let labelFont = NSFont.systemFont(ofSize: 10, weight: .medium)
+        let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        let separatorFont = NSFont.systemFont(ofSize: 10, weight: .regular)
+
+        func attributes(_ font: NSFont, _ color: NSColor) -> [NSAttributedString.Key: Any] {
+            colored ? [.font: font, .foregroundColor: color] : [.font: font]
+        }
+
+        let text = NSMutableAttributedString()
+        guard !items.isEmpty else {
+            text.append(NSAttributedString(string: "额度", attributes: attributes(nameFont, Palette.secondary)))
+            return text
+        }
+
+        for (index, item) in items.enumerated() {
+            if index > 0 {
+                text.append(NSAttributedString(
+                    string: "  ·  ",
+                    attributes: attributes(separatorFont, Palette.secondary.withAlphaComponent(0.55))
+                ))
+            }
+            text.append(NSAttributedString(string: item.short + " ", attributes: attributes(nameFont, Palette.secondary)))
+            for (segmentIndex, segment) in item.segments.enumerated() {
+                if segmentIndex > 0 {
+                    text.append(NSAttributedString(
+                        string: "  ",
+                        attributes: attributes(separatorFont, Palette.secondary.withAlphaComponent(0.55))
+                    ))
+                }
+                if let label = segment.label {
+                    text.append(NSAttributedString(
+                        string: label + " ",
+                        attributes: attributes(labelFont, Palette.secondary.withAlphaComponent(0.8))
+                    ))
+                }
+                text.append(NSAttributedString(
+                    string: segment.text,
+                    attributes: attributes(valueFont, Palette.accent(for: segment.accent))
+                ))
+            }
+        }
+        return text
     }
 }

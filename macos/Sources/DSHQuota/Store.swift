@@ -71,22 +71,88 @@ final class QuotaStore: ObservableObject {
         return "更新于 " + Format.clock(updatedAt)
     }
 
-    /// Segments for the menu-bar capsule: one per enabled account.
-    struct PillItem {
-        let short: String
-        let value: String
+    /// The menu-bar capsule lists every window an account reported, so Kimi
+    /// shows 5h + 周 while OpenCode Go shows 5h + 周 + 月.
+    struct PillSegment: Identifiable {
+        let id: String
+        let label: String?
+        let text: String
         let accent: AccentKind
+
+        var spoken: String {
+            label.map { "\($0) \(text)" } ?? text
+        }
+    }
+
+    struct PillItem: Identifiable {
+        let id: String
+        let short: String
+        let segments: [PillSegment]
+
+        var spoken: String { short + " " + segments.map(\.spoken).joined(separator: "  ") }
     }
 
     var pillItems: [PillItem] {
         enabledIDs.map { id in
             let snapshot = snapshots[id]
-            return PillItem(
-                short: id.short,
-                value: snapshot?.summaryValue ?? (snapshot?.error != nil ? "—" : "…"),
-                accent: snapshot?.accentKind ?? .neutral
-            )
+            switch snapshot?.kind ?? id.kind {
+            case .usage:
+                let periods = snapshot?.periods ?? []
+                if periods.isEmpty {
+                    let text = snapshot?.error != nil ? "—" : "…"
+                    return PillItem(id: id.rawValue, short: id.short, segments: [
+                        PillSegment(id: id.rawValue + "-empty", label: nil, text: text, accent: .neutral),
+                    ])
+                }
+                return PillItem(
+                    id: id.rawValue,
+                    short: id.short,
+                    segments: periods.map { period in
+                        PillSegment(
+                            id: id.rawValue + "-" + period.id,
+                            label: period.shortName,
+                            text: Format.percent(period.percent),
+                            accent: .usage(period.percent)
+                        )
+                    }
+                )
+            case .balance:
+                let text = snapshot?.primaryItem.map { Format.money($0.total, currency: $0.currency) }
+                    ?? (snapshot?.error != nil ? "—" : "…")
+                let accent: AccentKind = snapshot?.available == false ? .error
+                    : (snapshot?.error != nil ? .error : .accent)
+                return PillItem(id: id.rawValue, short: id.short, segments: [
+                    PillSegment(id: id.rawValue + "-balance", label: nil, text: text, accent: accent),
+                ])
+            }
         }
+    }
+
+    /// Multi-line tooltip on the status button: every window with its reset time.
+    var pillTooltip: String {
+        var lines: [String] = []
+        for id in enabledIDs {
+            let snapshot = snapshots[id]
+            var parts: [String] = []
+            switch snapshot?.kind ?? id.kind {
+            case .usage:
+                for period in snapshot?.periods ?? [] {
+                    var part = "\(period.shortName) 已用 \(Format.percent(period.percent))"
+                    if let reset = period.resetsAt { part += "，\(Format.reset(reset)) 重置" }
+                    parts.append(part)
+                }
+                if parts.isEmpty { parts.append(snapshot?.error ?? "查询中…") }
+            case .balance:
+                if let item = snapshot?.primaryItem {
+                    parts.append(Format.money(item.total, currency: item.currency))
+                } else {
+                    parts.append(snapshot?.error ?? "查询中…")
+                }
+            }
+            lines.append(id.title + "：" + parts.joined(separator: " · "))
+        }
+        if lines.isEmpty { return "DSH 额度" }
+        return lines.joined(separator: "\n")
     }
 
     func start() {
