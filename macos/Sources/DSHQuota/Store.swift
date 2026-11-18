@@ -100,13 +100,13 @@ final class QuotaStore: ObservableObject {
                 let periods = snapshot?.periods ?? []
                 if periods.isEmpty {
                     let text = snapshot?.error != nil ? "—" : "…"
-                    return PillItem(id: id.rawValue, short: id.short, segments: [
+                    return PillItem(id: id.rawValue, short: id.capsuleName, segments: [
                         PillSegment(id: id.rawValue + "-empty", label: nil, text: text, accent: .neutral),
                     ])
                 }
                 return PillItem(
                     id: id.rawValue,
-                    short: id.short,
+                    short: id.capsuleName,
                     segments: periods.map { period in
                         PillSegment(
                             id: id.rawValue + "-" + period.id,
@@ -121,7 +121,7 @@ final class QuotaStore: ObservableObject {
                     ?? (snapshot?.error != nil ? "—" : "…")
                 let accent: AccentKind = snapshot?.available == false ? .error
                     : (snapshot?.error != nil ? .error : .accent)
-                return PillItem(id: id.rawValue, short: id.short, segments: [
+                return PillItem(id: id.rawValue, short: id.capsuleName, segments: [
                     PillSegment(id: id.rawValue + "-balance", label: nil, text: text, accent: accent),
                 ])
             }

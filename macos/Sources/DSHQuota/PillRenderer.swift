@@ -1,8 +1,9 @@
 import AppKit
 
 /// The menu-bar capsule: a rounded pill with a status dot plus, for every
-/// enabled account, every rate window that account reported
-/// (`Kimi 5h 3% 周 5%  ·  OC Go 5h 7% 周 2% 月 1%  ·  DeepSeek ¥60.37`).
+/// enabled account, one percentage per rate window that account reported
+/// (`Kimi 20% 9%  ·  Go 0% 6% 3%  ·  DS ¥55.24`). Window names live in the
+/// tooltip and in the panel, which keeps the capsule short.
 ///
 /// The menu bar is translucent and can be dark even in light mode, so the caller
 /// passes the status button's own appearance; colours are resolved against it
@@ -61,7 +62,6 @@ enum PillRenderer {
     @MainActor
     private static func buildText(items: [QuotaStore.PillItem], colored: Bool) -> NSAttributedString {
         let nameFont = NSFont.systemFont(ofSize: 11, weight: .medium)
-        let labelFont = NSFont.systemFont(ofSize: 10, weight: .medium)
         let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
         let separatorFont = NSFont.systemFont(ofSize: 10, weight: .regular)
 
@@ -88,12 +88,6 @@ enum PillRenderer {
                     text.append(NSAttributedString(
                         string: "  ",
                         attributes: attributes(separatorFont, Palette.secondary.withAlphaComponent(0.55))
-                    ))
-                }
-                if let label = segment.label {
-                    text.append(NSAttributedString(
-                        string: label + " ",
-                        attributes: attributes(labelFont, Palette.secondary.withAlphaComponent(0.8))
                     ))
                 }
                 text.append(NSAttributedString(

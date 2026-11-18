@@ -33,6 +33,16 @@ enum AccountID: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Very compact label for the menu-bar capsule.
+    var capsuleName: String {
+        switch self {
+        case .kimiCoding: return "Kimi"
+        case .opencode: return "OpenCode"
+        case .opencodeGo: return "Go"
+        case .deepseek: return "DS"
+        }
+    }
+
     var kind: AccountKind {
         self == .deepseek ? .balance : .usage
     }
