@@ -117,7 +117,7 @@ enum Providers {
         // would just come back as 401, so say what is actually wrong.
         if account == .cursor, credential.hasPrefix("cursor-safe-storage:") {
             snapshot.loading = false
-            snapshot.error = "Cursor 把本地令牌加密了（cursor-safe-storage:v1），无法直接读取；请在设置里手填 access token，或设置环境变量 CURSOR_ACCESS_TOKEN"
+            snapshot.error = "这是 Cursor 加密后的令牌（cursor-safe-storage:v1），不能当 Bearer 用；请在设置里填 Cursor 的 access token（JWT，以 eyJ 开头）"
             return snapshot
         }
         do {

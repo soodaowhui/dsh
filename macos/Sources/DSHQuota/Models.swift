@@ -48,6 +48,16 @@ enum AccountID: String, CaseIterable, Identifiable {
     }
 
     /// Only the accounts that expose a dollar balance.
+    /// Shown when no credential could be found, with the concrete next step.
+    var missingCredentialHint: String {
+        switch self {
+        case .cursor:
+            return "未找到 Cursor 的凭据：在设置里填 access token、设置 CURSOR_ACCESS_TOKEN，或先在 Cursor 里登录一次（会写入钥匙串 cursor-access-token）"
+        default:
+            return "未找到 \(title) 的凭据：在设置里填写 Key，或先登录对应的 CLI"
+        }
+    }
+
     var kind: AccountKind {
         self == .deepseek ? .balance : .usage
     }
@@ -78,7 +88,7 @@ enum AccountID: String, CaseIterable, Identifiable {
         case .kimiCoding: return "~/.kimi-code/credentials/kimi-code.json"
         case .opencode, .opencodeGo: return "~/.local/share/opencode/auth.json"
         case .deepseek: return nil
-        case .cursor: return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb"
+        case .cursor: return "Cursor 的 state.vscdb 或钥匙串 cursor-access-token"
         }
     }
 }

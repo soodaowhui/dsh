@@ -40,7 +40,7 @@
 4. 本机应用 / CLI 已有的登录状态：
    - **OpenCode / OpenCode Go**：`~/.local/share/opencode/auth.json`
    - **Kimi For Coding**：`~/.kimi-code/credentials/kimi-code.json`（其次 `~/.kimi/...`）；access token 过期时用 refresh token 走 `POST https://auth.kimi.com/api/oauth/token` 续期，并**只在文件里的 refresh token 未被 CLI 换过时**原子写回同一个文件，权限保持 `0600`。
-   - **Cursor**：`~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` 里的 `cursorAuth/accessToken`（用 SQLite 只读打开，不会改动 Cursor 的数据）；也可用环境变量 `CURSOR_ACCESS_TOKEN` 或设置里手填。
+   - **Cursor**：先读 `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` 里的 `cursorAuth/accessToken`（SQLite 只读，不改动 Cursor 的数据）；Cursor 3.27 起这个值是加密的 `cursor-safe-storage:v1:…`，这时改读钥匙串里的 `cursor-access-token`（`security find-generic-password -s cursor-access-token -w`，带 3 秒超时，不会卡住刷新）。也可用环境变量 `CURSOR_ACCESS_TOKEN` 或设置里手填。
 
 已登录 `kimi` / `opencode` CLI 的话，装好即可显示，不用再填 Key。
 
@@ -102,5 +102,5 @@ scripts/build.sh     编译 + 组装 .app + ad-hoc 签名
 - 菜单栏是半透明的（macOS 会按壁纸给它上色），浅色模式下也可能显示成深色。胶囊取色因此不看系统外观，而是读状态栏按钮自己的 `effectiveAppearance`（实测为 `VibrantDark` → 深色配色），外观变化时通过 KVO 重绘；切换壁纸 / 深浅色后胶囊会自动跟着变。
 - OpenCode Zen 的余额只能从网页控制台看，API Key 读不到，所以面板显示的是 Console 预算。
 - Cursor 的百分比来自它自己的「当期包含用量」口径（`planUsage.totalPercentUsed`），免费账户没有金额上限，因此不显示金额；付费账户若返回 `limit` 会额外显示「已用 $x / $y」。百分比**直接读接口给的值**，不自己按 `limit` 相除——免费档的分母是 `displayThreshold` 而不是 `limit`，自己算会错。
-- Cursor 3.27 起会把本地令牌加密成 `cursor-safe-storage:v1:…`；遇到这种值 app 不会发请求，而是提示手填 token 或设置 `CURSOR_ACCESS_TOKEN`。所有请求都拒绝跟随 302 跳转，避免把读到的本地令牌转发到别的域名。
+- Cursor 3.27 起会把 state.vscdb 里的令牌加密成 `cursor-safe-storage:v1:…`；遇到这种值不会把它当 Bearer 发出去，而是转去读钥匙串的 `cursor-access-token`，两者都拿不到时才提示手填 token 或设置 `CURSOR_ACCESS_TOKEN`。所有请求都拒绝跟随 302 跳转，避免把读到的本地令牌转发到别的域名。
 - Kimi For Coding 的 `usages` 接口未在官方文档公开，属社区验证接口；结构变化时面板会显示「接口未返回可用的数据」而不是乱码。

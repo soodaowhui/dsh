@@ -138,12 +138,41 @@ actor CredentialStore {
         return value.isEmpty ? nil : value
     }
 
+    /// Cursor 3.27+ stores an encrypted blob (`cursor-safe-storage:v1:…`) in
+    /// state.vscdb, but its CLI keeps a usable JWT in the login keychain.
     private static func cursorCliCredential() -> Credential? {
         let path = expand("~/Library/Application Support/Cursor/User/globalStorage/state.vscdb")
-        guard let token = readStateValue(path: path, key: "cursorAuth/accessToken"), !token.isEmpty else {
+        if let token = readStateValue(path: path, key: "cursorAuth/accessToken"), token.hasPrefix("eyJ") {
+            return Credential(value: token, label: "Cursor 本地登录")
+        }
+        if let token = cursorKeychainToken() {
+            return Credential(value: token, label: "Cursor 钥匙串登录")
+        }
+        return nil
+    }
+
+    /// `security find-generic-password -s cursor-access-token -w`, bounded so a
+    /// keychain prompt can never block a refresh for long.
+    private static func cursorKeychainToken() -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        process.arguments = ["find-generic-password", "-s", "cursor-access-token", "-w"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
             return nil
         }
-        return Credential(value: token, label: "Cursor 本地登录")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
+            if process.isRunning { process.terminate() }
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        let token = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return token.hasPrefix("eyJ") ? token : nil
     }
 
     // MARK: - Kimi Code CLI (OAuth, refreshed on demand)

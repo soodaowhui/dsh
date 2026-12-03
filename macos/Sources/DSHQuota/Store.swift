@@ -250,7 +250,7 @@ final class QuotaStore: ObservableObject {
                 group.addTask {
                     guard let credential = await store.credential(for: id, config: cfg) else {
                         var snapshot = AccountSnapshot(id: id, kind: id.kind)
-                        snapshot.error = "未找到 \(id.title) 的凭据：在设置里填写 Key，或先登录对应的 CLI"
+                        snapshot.error = id.missingCredentialHint
                         return snapshot
                     }
                     return await Providers.fetch(
