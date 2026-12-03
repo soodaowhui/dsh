@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 struct Credential {
     let value: String
@@ -29,6 +30,7 @@ actor CredentialStore {
         switch id {
         case .kimiCoding: return await kimiCliCredential()
         case .opencode, .opencodeGo: return Self.openCodeCliCredential(id)
+        case .cursor: return Self.cursorCliCredential()
         case .deepseek: return nil
         }
     }
@@ -106,6 +108,42 @@ actor CredentialStore {
             return Credential(value: access, label: "OpenCode CLI 登录")
         }
         return nil
+    }
+
+    // MARK: - Cursor (editor login stored in its own SQLite state)
+
+    private static let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    /// Reads one key from Cursor's VS Code key-value store. Read-only, so a
+    /// running editor is not disturbed (the store is in WAL mode).
+    private static func readStateValue(path: String, key: String) -> String? {
+        var handle: OpaquePointer?
+        guard sqlite3_open_v2(path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let handle else {
+            return nil
+        }
+        defer { sqlite3_close(handle) }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "select value from ItemTable where key = ? limit 1", -1, &statement, nil) == SQLITE_OK,
+              let statement
+        else { return nil }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_bind_text(statement, 1, key, -1, sqliteTransient) == SQLITE_OK,
+              sqlite3_step(statement) == SQLITE_ROW,
+              let text = sqlite3_column_text(statement, 0)
+        else { return nil }
+        var value = String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.count >= 2, value.hasPrefix("\"") && value.hasSuffix("\"") {
+            value = String(value.dropFirst().dropLast())
+        }
+        return value.isEmpty ? nil : value
+    }
+
+    private static func cursorCliCredential() -> Credential? {
+        let path = expand("~/Library/Application Support/Cursor/User/globalStorage/state.vscdb")
+        guard let token = readStateValue(path: path, key: "cursorAuth/accessToken"), !token.isEmpty else {
+            return nil
+        }
+        return Credential(value: token, label: "Cursor 本地登录")
     }
 
     // MARK: - Kimi Code CLI (OAuth, refreshed on demand)

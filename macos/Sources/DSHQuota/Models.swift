@@ -12,6 +12,7 @@ enum AccountID: String, CaseIterable, Identifiable {
     case opencode = "opencode"
     case opencodeGo = "opencode-go"
     case deepseek = "deepseek"
+    case cursor = "cursor"
 
     var id: String { rawValue }
 
@@ -21,6 +22,7 @@ enum AccountID: String, CaseIterable, Identifiable {
         case .opencode: return "OpenCode"
         case .opencodeGo: return "OpenCode Go"
         case .deepseek: return "DeepSeek 余额"
+        case .cursor: return "Cursor 用量"
         }
     }
 
@@ -30,6 +32,7 @@ enum AccountID: String, CaseIterable, Identifiable {
         case .opencode: return "OpenCode"
         case .opencodeGo: return "OC Go"
         case .deepseek: return "DeepSeek"
+        case .cursor: return "Cursor"
         }
     }
 
@@ -40,9 +43,11 @@ enum AccountID: String, CaseIterable, Identifiable {
         case .opencode: return "OpenCode"
         case .opencodeGo: return "Go"
         case .deepseek: return "DS"
+        case .cursor: return "Cursor"
         }
     }
 
+    /// Only the accounts that expose a dollar balance.
     var kind: AccountKind {
         self == .deepseek ? .balance : .usage
     }
@@ -53,6 +58,7 @@ enum AccountID: String, CaseIterable, Identifiable {
         case .opencode: return ["OPENCODE_ZEN_API_KEY", "OPENCODE_API_KEY"]
         case .opencodeGo: return ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"]
         case .deepseek: return ["DEEPSEEK_API_KEY"]
+        case .cursor: return ["CURSOR_ACCESS_TOKEN"]
         }
     }
 
@@ -62,6 +68,7 @@ enum AccountID: String, CaseIterable, Identifiable {
         case .opencode: return "opencode.ai/console/api/policies/current-budgets"
         case .opencodeGo: return "opencode.ai/zen/go/v1/usage"
         case .deepseek: return "api.deepseek.com/user/balance"
+        case .cursor: return "api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage"
         }
     }
 
@@ -71,6 +78,7 @@ enum AccountID: String, CaseIterable, Identifiable {
         case .kimiCoding: return "~/.kimi-code/credentials/kimi-code.json"
         case .opencode, .opencodeGo: return "~/.local/share/opencode/auth.json"
         case .deepseek: return nil
+        case .cursor: return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb"
         }
     }
 }
@@ -86,6 +94,10 @@ struct UsagePeriod: Identifiable, Equatable {
     var limit: Double?
     var currency: String?
     var note: String?
+    /// Cursor reports sub-buckets (Auto / API) next to the overall spend. They
+    /// are useful in the panel but would make the capsule noisy, so only the
+    /// headline window is listed there.
+    var inCapsule: Bool = true
 
     var name: String {
         if let label, !label.isEmpty { return label }
@@ -94,6 +106,16 @@ struct UsagePeriod: Identifiable, Equatable {
         case "weekly": return "每周"
         case "monthly": return "每月"
         default: return id.hasPrefix("budget-") ? "预算" : id
+        }
+    }
+
+    /// Very short label for the chips in the panel (Cursor's "总用量" would
+    /// otherwise squeeze the row into two lines).
+    var chipName: String {
+        switch id {
+        case "total": return "总"
+        case "spend": return "额外"
+        default: return shortName
         }
     }
 
@@ -199,6 +221,9 @@ enum AccentKind {
 struct AppConfig: Codable, Equatable {
     /// nil = pick automatically from the credentials found on this Mac
     var enabled: [String]? = nil
+    /// Accounts already offered to the user; a provider that gains credentials
+    /// later is enabled once, instead of staying hidden behind the saved list.
+    var known: [String]? = nil
     var keys: [String: String] = [:]
     var org: String = ""
 
@@ -279,6 +304,12 @@ enum JSON {
     static func date(_ value: Any?) -> Date? {
         guard let raw = value as? String else { return nil }
         return ISO.date(raw)
+    }
+
+    /// Cursor sends cycle boundaries as epoch milliseconds in a string.
+    static func millisDate(_ value: Any?) -> Date? {
+        guard let millis = number(value), millis > 0 else { return nil }
+        return Date(timeIntervalSince1970: millis / 1000)
     }
 }
 

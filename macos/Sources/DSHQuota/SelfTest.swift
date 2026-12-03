@@ -12,10 +12,24 @@ enum SelfTest {
         return store
     }
 
+    /// Which credential each account resolves to (labels only, never values).
+    @MainActor
+    static func credentialReport() async -> String {
+        let store = CredentialStore()
+        let config = ConfigFile.load()
+        var lines: [String] = []
+        for id in AccountID.allCases {
+            let credential = await store.credential(for: id, config: config)
+            lines.append("\(id.rawValue): " + (credential.map { "\($0.label) (len \($0.value.count))" } ?? "nil"))
+        }
+        return lines.joined(separator: "\n")
+    }
+
     @MainActor
     static func dump() async -> String {
         let store = await makeStore()
         var lines: [String] = []
+        lines.append("available: " + (store.available.map(\.rawValue).sorted().joined(separator: ", ")))
         lines.append("enabled: " + (store.enabledIDs.map(\.rawValue).joined(separator: ", ")))
         for id in store.enabledIDs {
             guard let snapshot = store.snapshots[id] else {

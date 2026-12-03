@@ -5,7 +5,7 @@
 数据来源、凭据顺序与 DSH 插件 [`dsh-plugin-quota`](..) 完全一致，但这是一个独立的 Swift / SwiftUI 菜单栏 App，不依赖 DSH 运行。它放在仓库的 `macos/` 目录下，插件本身（`lib/`、`locale/`、`cordis.patch.yml` 等）仍在仓库根目录。
 
 ```
-菜单栏：  ● Kimi 20% 9%  ·  Go 0% 6% 3%  ·  DS ¥55.24
+菜单栏：  ● Kimi 0% 45%  ·  Go 0% 3% 25%  ·  DS ¥88.69  ·  Cursor 10%
                         ↓ 单击
 面板：    账户额度                    ⟳  ⚙
           ● Kimi For Coding            5h 3%  每周 5%
@@ -24,10 +24,11 @@
 | OpenCode Go | `opencode.ai/zen/go/v1/usage` | 5h / 每周 / 每月已用百分比 |
 | OpenCode | `opencode.ai/console/api/policies/current-budgets` | Console 预算：已用金额 / 上限（Zen 没有订阅窗口接口） |
 | DeepSeek | `api.deepseek.com/user/balance` | 余额 |
+| Cursor | `api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage`（ConnectRPC） | 总用量 + Auto / API 分桶；有上限时还显示已用金额 |
 
 百分比一律表示「已用」：<80% 绿、80–95% 黄、≥95% 红。每 30 分钟自动刷新，也可点 ⟳ 或右键菜单「立即刷新」。
 
-胶囊里每个账户会列出**它实际返回的所有时间窗口**：Kimi For Coding 是 5h + 每周（没有每月），OpenCode Go 是 5h + 每周 + 每月，OpenCode 是预算条数；某个窗口没有限额就不显示，不做占位。为了紧凑，胶囊里只显示百分比、不写窗口单位（顺序与接口返回一致：5h → 每周 → 每月），账户名也用了缩写（`Kimi` / `OpenCode` / `Go` / `DS`）；窗口名称与重置时间在面板和胶囊的悬停提示里。
+胶囊里每个账户会列出**它实际返回的所有时间窗口**：Kimi For Coding 是 5h + 每周（没有每月），OpenCode Go 是 5h + 每周 + 每月，OpenCode 是预算条数，Cursor 是当期总用量（Auto / API 两个分桶留在面板里，避免胶囊里出现三个含义不同的百分比）；某个窗口没有限额就不显示，不做占位。为了紧凑，胶囊里只显示百分比、不写窗口单位（顺序与接口返回一致：5h → 每周 → 每月），账户名也用了缩写（`Kimi` / `OpenCode` / `Go` / `DS`）；窗口名称与重置时间在面板和胶囊的悬停提示里。
 
 ## 凭据从哪来
 
@@ -36,9 +37,10 @@
 1. App 设置里手填的 Key（保存在 `~/Library/Application Support/DSHQuota/config.json`，权限 `0600`）。
 2. DSH 凭据库 `~/.dsh/.credentials.yaml` 的 `refs:` 段（`KIMI_API_KEY` / `OPENCODE_API_KEY` / `DEEPSEEK_API_KEY`）。
 3. 环境变量（同名）。
-4. 本机 CLI 的登录状态：
+4. 本机应用 / CLI 已有的登录状态：
    - **OpenCode / OpenCode Go**：`~/.local/share/opencode/auth.json`
    - **Kimi For Coding**：`~/.kimi-code/credentials/kimi-code.json`（其次 `~/.kimi/...`）；access token 过期时用 refresh token 走 `POST https://auth.kimi.com/api/oauth/token` 续期，并**只在文件里的 refresh token 未被 CLI 换过时**原子写回同一个文件，权限保持 `0600`。
+   - **Cursor**：`~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` 里的 `cursorAuth/accessToken`（用 SQLite 只读打开，不会改动 Cursor 的数据）；也可用环境变量 `CURSOR_ACCESS_TOKEN` 或设置里手填。
 
 已登录 `kimi` / `opencode` CLI 的话，装好即可显示，不用再填 Key。
 
@@ -60,6 +62,7 @@ App 以 `LSUIElement` 方式运行：没有 Dock 图标、没有窗口，只在�
 
 ```bash
 build/DSHQuota.app/Contents/MacOS/DSHQuota --selftest        # 打印每个账户的解析结果
+build/DSHQuota.app/Contents/MacOS/DSHQuota --credentials     # 打印每个账户解析到的凭据来源（不含密钥）
 build/DSHQuota.app/Contents/MacOS/DSHQuota --render ./render # 把面板/设置/胶囊渲染成 PNG
 build/DSHQuota.app/Contents/MacOS/DSHQuota --probe ./render  # 检查哪些 SwiftUI 元素可离屏渲染
 ```
@@ -73,7 +76,7 @@ dark  menu bar:  name=11.49  success=9.07  warning=9.47  error=6.27  accent=7.28
 
 `--render` 是验证 UI 的主要手段：SwiftUI 的 `ImageRenderer` 能把面板画成 PNG，不需要截屏。注意 AppKit 控件（`Button`/`TextField`/`Picker`/`Toggle`/`ProgressView`）在离屏渲染时会画成占位符，所以面板里的按钮一律用「视图 + `onTapGesture`」实现；设置页的两个输入框仍是原生控件，离屏渲染里会显示为占位符，这是预期行为。
 
-启动日志写在 `~/Library/Application Support/DSHQuota/last-launch.log`（菜单栏 App 没有控制台，这是排查问题的入口）。
+启动日志写在 `~/Library/Application Support/DSHQuota/last-launch.log`（菜单栏 App 没有控制台，这是排查问题的入口），超过 256 KB 会在下次启动时自动清空，不会无限增长。
 
 ## 目录
 
@@ -98,4 +101,5 @@ scripts/build.sh     编译 + 组装 .app + ad-hoc 签名
 - 采用 ad-hoc 签名，仅在本地运行；分发需要开发者证书与公证。
 - 菜单栏是半透明的（macOS 会按壁纸给它上色），浅色模式下也可能显示成深色。胶囊取色因此不看系统外观，而是读状态栏按钮自己的 `effectiveAppearance`（实测为 `VibrantDark` → 深色配色），外观变化时通过 KVO 重绘；切换壁纸 / 深浅色后胶囊会自动跟着变。
 - OpenCode Zen 的余额只能从网页控制台看，API Key 读不到，所以面板显示的是 Console 预算。
+- Cursor 的百分比来自它自己的「当期包含用量」口径（`planUsage.totalPercentUsed`），免费账户没有金额上限，因此不显示金额；付费账户若返回 `limit` 会额外显示「已用 $x / $y」。
 - Kimi For Coding 的 `usages` 接口未在官方文档公开，属社区验证接口；结构变化时面板会显示「接口未返回可用的数据」而不是乱码。

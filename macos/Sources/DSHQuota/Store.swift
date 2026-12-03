@@ -104,10 +104,11 @@ final class QuotaStore: ObservableObject {
                         PillSegment(id: id.rawValue + "-empty", label: nil, text: text, accent: .neutral),
                     ])
                 }
+                let capsulePeriods = periods.filter(\.inCapsule)
                 return PillItem(
                     id: id.rawValue,
                     short: id.capsuleName,
-                    segments: periods.map { period in
+                    segments: (capsulePeriods.isEmpty ? periods : capsulePeriods).map { period in
                         PillSegment(
                             id: id.rawValue + "-" + period.id,
                             label: period.shortName,
@@ -179,7 +180,28 @@ final class QuotaStore: ObservableObject {
 
     func bootstrap() async {
         await detectAvailability()
+        rememberKnownAccounts()
         await refresh(force: false)
+    }
+
+    /// A provider that gains credentials after the account list was saved is a
+    /// newcomer: enable it once and remember it, so turning it off later sticks.
+    private func rememberKnownAccounts() {
+        var next = config
+        let availableIDs = available.map(\.rawValue)
+        var known = Set(next.known ?? [])
+        let newcomers = Set(availableIDs).subtracting(known)
+        known.formUnion(availableIDs)
+        known.formUnion(next.enabled ?? [])
+        next.known = AccountID.allCases.map(\.rawValue).filter { known.contains($0) }
+        if let explicit = next.enabled, !newcomers.isEmpty {
+            var enabled = Set(explicit)
+            enabled.formUnion(newcomers)
+            next.enabled = AccountID.allCases.map(\.rawValue).filter { enabled.contains($0) }
+        }
+        guard next != config else { return }
+        config = next
+        ConfigFile.save(next)
     }
 
     private func detectAvailability() async {

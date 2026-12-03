@@ -6,15 +6,25 @@ import Foundation
 struct Provider {
     let id: AccountID
     let url: URL
-    let orgHeader: String?
+    var method: String = "GET"
+    var body: Data? = nil
+    var orgHeader: String? = nil
+    var extraHeaders: [String: String] = [:]
     let parse: (Any) -> AccountSnapshot
 
     func request(bearer: String, org: String?) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: 20)
-        request.httpMethod = "GET"
+        request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        for (name, value) in extraHeaders {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
         if let orgHeader, let org, !org.isEmpty {
             request.setValue(org, forHTTPHeaderField: orgHeader)
         }
@@ -62,6 +72,16 @@ enum Providers {
                 url: URL(string: "https://api.deepseek.com/user/balance")!,
                 orgHeader: nil,
                 parse: { Payloads.deepSeek($0) }
+            )
+        case .cursor:
+            // ConnectRPC unary call, the same one the Cursor editor makes.
+            return Provider(
+                id: id,
+                url: URL(string: "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage")!,
+                method: "POST",
+                body: Data("{}".utf8),
+                extraHeaders: ["Connect-Protocol-Version": "1"],
+                parse: { Payloads.cursor($0) }
             )
         }
     }
@@ -292,6 +312,62 @@ enum Payloads {
                 limit: limit,
                 currency: (JSON.string(raw["currency"]) ?? "USD").uppercased()
             ))
+        }
+        return snapshot
+    }
+
+    /// `aiserver.v1.DashboardService.GetCurrentPeriodUsage`:
+    /// planUsage carries 0–100 percentages for the overall pool plus the Auto and
+    /// API sub-buckets; spend numbers are in cents. The headline percentage is the
+    /// one worth showing in the capsule, the sub-buckets go in the panel.
+    static func cursor(_ payload: Any) -> AccountSnapshot {
+        var snapshot = AccountSnapshot(id: .cursor, kind: .usage)
+        guard let root = payload as? [String: Any] else { return snapshot }
+        let plan = (root["planUsage"] as? [String: Any]) ?? [:]
+        let reset = JSON.millisDate(root["billingCycleEnd"])
+        let limitCents = JSON.number(plan["limit"])
+        let spentCents = JSON.number(plan["totalSpend"])
+        let hasLimit = (limitCents ?? 0) > 0
+
+        func addPeriod(id: String, label: String, value: Any?, inCapsule: Bool) {
+            guard let raw = JSON.number(value) else { return }
+            snapshot.periods.append(UsagePeriod(
+                id: id,
+                label: label,
+                percent: JSON.clampPercent(raw),
+                resetsAt: reset,
+                spent: hasLimit ? (spentCents ?? 0) / 100 : nil,
+                limit: hasLimit ? (limitCents ?? 0) / 100 : nil,
+                currency: "USD",
+                inCapsule: inCapsule
+            ))
+        }
+
+        addPeriod(id: "total", label: "总用量", value: plan["totalPercentUsed"], inCapsule: true)
+        if snapshot.periods.isEmpty {
+            addPeriod(id: "total", label: "总用量", value: plan["apiPercentUsed"], inCapsule: true)
+        }
+        addPeriod(id: "auto", label: "Auto", value: plan["autoPercentUsed"], inCapsule: false)
+        addPeriod(id: "api", label: "API", value: plan["apiPercentUsed"], inCapsule: false)
+
+        // Extra usage-based spend, when the account has a cap for it.
+        if let spend = root["spendLimitUsage"] as? [String: Any],
+           let overallLimit = JSON.number(spend["overallLimit"]), overallLimit > 0 {
+            let remaining = JSON.number(spend["overallRemaining"]) ?? 0
+            snapshot.periods.append(UsagePeriod(
+                id: "spend",
+                label: "额外用量",
+                percent: JSON.clampPercent((overallLimit - remaining) / overallLimit * 100),
+                resetsAt: reset,
+                spent: (overallLimit - remaining) / 100,
+                limit: overallLimit / 100,
+                currency: "USD",
+                inCapsule: false
+            ))
+        }
+
+        if let message = JSON.string(root["autoModelSelectedDisplayMessage"]) {
+            snapshot.note = message
         }
         return snapshot
     }

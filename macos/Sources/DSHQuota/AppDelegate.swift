@@ -7,9 +7,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var appearanceObservation: NSKeyValueObservation?
+    private var lastAppearanceName: NSAppearance.Name?
+    private var updatingPill = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        AppLog.prepare()
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
@@ -30,10 +33,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.popover = popover
 
         // The menu bar tints itself from the wallpaper, so redraw whenever the
-        // button's own appearance changes (light/dark menu bar).
+        // button's own appearance actually changes. Assigning `button.image`
+        // can itself nudge the appearance KVO, hence the re-entrancy guard.
         appearanceObservation = item.button?.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
             guard let self else { return }
             Task { @MainActor in
+                guard let button = self.statusItem?.button else { return }
+                if self.lastAppearanceName == button.effectiveAppearance.name { return }
+                AppLog.write("menu bar appearance changed to \(button.effectiveAppearance.name.rawValue)")
                 self.updatePill()
             }
         }
@@ -54,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let values = self.store.pillItems.map(\.spoken).joined(separator: " | ")
             AppLog.write("first refresh: accounts=[\(accounts)] values=[\(values)]")
             if let image = self.statusItem?.button?.image {
-                AppLog.write("capsule now \(Int(image.size.width))x\(Int(image.size.height))")
+                AppLog.write("capsule \(Int(image.size.width))x\(Int(image.size.height))")
             }
         }
 
@@ -73,10 +80,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updatePill() {
-        guard let button = statusItem?.button else { return }
-        button.image = PillRenderer.image(for: store, appearance: button.effectiveAppearance)
+        guard let button = statusItem?.button, !updatingPill else { return }
+        updatingPill = true
+        defer { updatingPill = false }
+        let appearance = button.effectiveAppearance
+        lastAppearanceName = appearance.name
+        button.image = PillRenderer.image(for: store, appearance: appearance)
         button.toolTip = store.pillTooltip
-        AppLog.write("capsule size=\(Int(button.image?.size.width ?? 0))x18 values=[\(store.pillItems.map(\.spoken).joined(separator: " | "))]")
     }
 
     @objc private func statusItemClicked() {

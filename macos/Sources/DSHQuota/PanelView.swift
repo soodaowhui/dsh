@@ -215,48 +215,53 @@ struct AccountSection: View {
     let snapshot: AccountSnapshot
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(snapshot.accentKind.color)
-                            .frame(width: 8, height: 8)
-                        Text(snapshot.id.title)
-                            .font(labelFont)
-                            .tracking(0.6)
-                            .foregroundStyle(.secondary)
-                        if snapshot.loading {
-                            Text("查询中").font(tinyFont).foregroundStyle(.tertiary)
-                        }
-                    }
-                    Text(snapshot.statusText)
-                        .font(bodyFont)
-                        .foregroundStyle(snapshot.error == nil ? Color.secondary : Color.red)
-                        .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 6) {
+            // Title row: status dot + name (+ the balance amount on the right).
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Circle()
+                    .fill(snapshot.accentKind.color)
+                    .frame(width: 8, height: 8)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+                Text(snapshot.id.title)
+                    .font(labelFont)
+                    .tracking(0.6)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if snapshot.loading {
+                    Text("查询中").font(tinyFont).foregroundStyle(.tertiary)
                 }
                 Spacer(minLength: 8)
-                if snapshot.kind == .usage {
-                    PeriodChips(periods: snapshot.periods)
-                } else {
+                if snapshot.kind == .balance {
                     Text(snapshot.summaryValue ?? "—")
                         .font(.system(size: 21, weight: .heavy, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(snapshot.accentKind.color)
                 }
             }
+
+            Text(snapshot.statusText)
+                .font(bodyFont)
+                .foregroundStyle(snapshot.error == nil ? Color.secondary : Color.red)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if snapshot.kind == .usage {
+                PeriodChips(periods: Array(snapshot.periods.prefix(4)))
+                    .padding(.top, 1)
+                if snapshot.periods.count > 4 {
+                    Text("另有 \(snapshot.periods.count - 4) 个预算窗口未显示")
+                        .font(tinyFont)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
             if snapshot.kind == .usage, !snapshot.periods.isEmpty {
                 VStack(alignment: .leading, spacing: 7) {
-                    ForEach(Array(snapshot.periods.prefix(4))) { period in
+                    ForEach(snapshot.periods) { period in
                         PeriodBar(period: period)
-                    }
-                    if snapshot.periods.count > 4 {
-                        Text("另有 \(snapshot.periods.count - 4) 个预算窗口未显示")
-                            .font(tinyFont)
-                            .foregroundStyle(.tertiary)
                     }
                 }
             }
+
             if let note = snapshot.note {
                 Text(note)
                     .font(tinyFont)
@@ -300,13 +305,16 @@ struct Chip: View {
     var body: some View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 4, height: 4)
-            Text(period.name)
+            Text(period.chipName)
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(color.opacity(0.85))
+                .lineLimit(1)
+                .fixedSize()
             Text(Format.percent(period.percent))
                 .font(.system(size: 11, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(color)
+                .fixedSize()
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 2)
@@ -474,6 +482,8 @@ struct SettingsView: View {
             return "查询 \(account.endpoint) 的 5h / 每周 / 每月三个窗口。凭据顺序：本机设置 → DSH \(refs) → 环境变量 → OpenCode CLI 登录。"
         case .deepseek:
             return "查询 \(account.endpoint) 的账户余额。凭据顺序：本机设置 → DSH \(refs) → 环境变量。"
+        case .cursor:
+            return "读取 Cursor 的当期用量（\(account.endpoint)）：胶囊显示总用量，面板里另有 Auto / API 分桶与额外用量。凭据顺序：本机设置 → 环境变量 \(refs) → Cursor 本地登录（\(account.cliHint ?? "")，只读打开）。"
         }
     }
 
