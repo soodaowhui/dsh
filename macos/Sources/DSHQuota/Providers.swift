@@ -33,6 +33,20 @@ struct Provider {
 }
 
 enum Providers {
+    /// A token read from another app's storage must never be forwarded to a
+    /// different host, so redirects are refused outright.
+    private final class RedirectBlocker: NSObject, URLSessionTaskDelegate {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
+        }
+    }
+
     /// Ephemeral session: quota data must never come from a cache, and it keeps
     /// the app from writing an on-disk network cache.
     static let session: URLSession = {
@@ -40,7 +54,7 @@ enum Providers {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 20
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: RedirectBlocker(), delegateQueue: nil)
     }()
 
     static func provider(for id: AccountID) -> Provider {
@@ -99,6 +113,13 @@ enum Providers {
     ) async -> AccountSnapshot {
         let provider = provider(for: account)
         var snapshot = AccountSnapshot(id: account, kind: account.kind, loading: true, credentialLabel: label)
+        // Cursor 3.27+ encrypts the token in its local store; sending the blob
+        // would just come back as 401, so say what is actually wrong.
+        if account == .cursor, credential.hasPrefix("cursor-safe-storage:") {
+            snapshot.loading = false
+            snapshot.error = "Cursor 把本地令牌加密了（cursor-safe-storage:v1），无法直接读取；请在设置里手填 access token，或设置环境变量 CURSOR_ACCESS_TOKEN"
+            return snapshot
+        }
         do {
             let (data, response) = try await session.data(for: provider.request(bearer: credential, org: org))
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0

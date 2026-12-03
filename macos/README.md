@@ -101,5 +101,6 @@ scripts/build.sh     编译 + 组装 .app + ad-hoc 签名
 - 采用 ad-hoc 签名，仅在本地运行；分发需要开发者证书与公证。
 - 菜单栏是半透明的（macOS 会按壁纸给它上色），浅色模式下也可能显示成深色。胶囊取色因此不看系统外观，而是读状态栏按钮自己的 `effectiveAppearance`（实测为 `VibrantDark` → 深色配色），外观变化时通过 KVO 重绘；切换壁纸 / 深浅色后胶囊会自动跟着变。
 - OpenCode Zen 的余额只能从网页控制台看，API Key 读不到，所以面板显示的是 Console 预算。
-- Cursor 的百分比来自它自己的「当期包含用量」口径（`planUsage.totalPercentUsed`），免费账户没有金额上限，因此不显示金额；付费账户若返回 `limit` 会额外显示「已用 $x / $y」。
+- Cursor 的百分比来自它自己的「当期包含用量」口径（`planUsage.totalPercentUsed`），免费账户没有金额上限，因此不显示金额；付费账户若返回 `limit` 会额外显示「已用 $x / $y」。百分比**直接读接口给的值**，不自己按 `limit` 相除——免费档的分母是 `displayThreshold` 而不是 `limit`，自己算会错。
+- Cursor 3.27 起会把本地令牌加密成 `cursor-safe-storage:v1:…`；遇到这种值 app 不会发请求，而是提示手填 token 或设置 `CURSOR_ACCESS_TOKEN`。所有请求都拒绝跟随 302 跳转，避免把读到的本地令牌转发到别的域名。
 - Kimi For Coding 的 `usages` 接口未在官方文档公开，属社区验证接口；结构变化时面板会显示「接口未返回可用的数据」而不是乱码。
