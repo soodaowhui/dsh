@@ -85,6 +85,20 @@ icon.svg           插件图标
 docs/              详情页预览图
 ```
 
+## 推送前检查（公开仓库必做）
+
+本仓库同时镜像到 GitHub（公开），所以每次推送前都要过一遍敏感信息检查：
+
+```bash
+scripts/check-secrets.sh            # 检查所有被跟踪的文件
+scripts/check-secrets.sh --staged   # 额外检查已暂存内容（pre-push 钩子用的就是这个）
+scripts/check-secrets.sh --self-test # 用假密钥验证检查器本身还有效
+```
+
+- 覆盖：明文密钥（`sk-` / `ghp_` / `AKIA` / JWT / 私钥）、写死的凭据赋值、用户名 / 公司邮箱 / 内网域名与内网 IP、不该入库的 `.env` 与私钥文件；提交者身份只做警告。
+- 命中即退出码 1 并列出 `文件:行号`；确认是误报就写进 [`scripts/secret-allowlist.txt`](scripts/secret-allowlist.txt)（只放公开标识符与接口域名，绝不放真实密钥）。
+- 新克隆先跑一次 `scripts/install-hooks.sh`，之后每次 `git push` 都会自动执行同一套检查，失败会直接拦下推送（勾子放在 `.githooks/`，通过 `core.hooksPath` 生效）。
+
 ## 许可证
 
 [BSD-3-Clause](LICENSE)，派生自 BSD-3-Clause 的 `dsh-plugin-balance`。

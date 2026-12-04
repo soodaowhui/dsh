@@ -1,0 +1,5 @@
+#!/bin/bash
+# 每次 git push 之前强制检查：有阻断项就直接拦下。
+set -uo pipefail
+root=$(git rev-parse --show-toplevel)
+exec "$root/scripts/check-secrets.sh" --staged
