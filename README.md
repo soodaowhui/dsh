@@ -87,7 +87,7 @@ docs/              详情页预览图
 
 ## 推送前检查（公开仓库必做）
 
-本仓库同时镜像到 GitHub（公开），所以每次推送前都要过一遍敏感信息检查：
+本仓库托管在 GitHub（公开，`git@github.com:soodaowhui/dsh.git`），所以每次推送前都要过一遍敏感信息检查：
 
 ```bash
 scripts/check-secrets.sh            # 检查所有被跟踪的文件
