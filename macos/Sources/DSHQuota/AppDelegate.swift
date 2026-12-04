@@ -2,13 +2,15 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let store = QuotaStore()
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var appearanceObservation: NSKeyValueObservation?
     private var lastAppearanceName: NSAppearance.Name?
     private var updatingPill = false
+    private let hover = MenuBarHover()
+    private var trackingArea: NSTrackingArea?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -24,9 +26,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         statusItem = item
 
+        // Pointer tracking on the status button drives icon <-> capsule.
+        if let button = item.button {
+            let area = NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            button.addTrackingArea(area)
+            trackingArea = area
+        }
+        hover.pointerInside = { [weak self] in self?.pointerInsideStatusItem() ?? false }
+        hover.keepExpanded = { [weak self] in self?.popover?.isShown ?? false }
+        hover.onChange = { [weak self] in
+            guard let self else { return }
+            self.updatePill()
+            AppLog.write("menu bar item \(self.hover.expanded ? "expanded" : "collapsed")")
+        }
+
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = false
+        popover.delegate = self
         let host = NSHostingController(rootView: PanelView().environmentObject(store))
         host.sizingOptions = [.preferredContentSize]
         popover.contentViewController = host
@@ -50,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updatePill()
 
         if let image = statusItem?.button?.image {
-            AppLog.write("status item ready, capsule \(Int(image.size.width))x\(Int(image.size.height))")
+            AppLog.write("status item ready, item \(Int(image.size.width))x\(Int(image.size.height))")
         } else {
             AppLog.write("status item MISSING image")
         }
@@ -61,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let values = self.store.pillItems.map(\.spoken).joined(separator: " | ")
             AppLog.write("first refresh: accounts=[\(accounts)] values=[\(values)]")
             if let image = self.statusItem?.button?.image {
-                AppLog.write("capsule \(Int(image.size.width))x\(Int(image.size.height))")
+                AppLog.write("menu bar item \(Int(image.size.width))x\(Int(image.size.height))")
             }
         }
 
@@ -75,6 +97,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    @objc(mouseEntered:) private func statusItemMouseEntered(_ event: NSEvent) {
+        hover.pointerEntered()
+    }
+
+    @objc(mouseExited:) private func statusItemMouseExited(_ event: NSEvent) {
+        hover.pointerExited()
+    }
+
+    /// The pointer position in the status button's own coordinates.
+    private func pointerInsideStatusItem() -> Bool {
+        guard let button = statusItem?.button, let window = button.window else { return false }
+        let point = button.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        return button.bounds.contains(point)
+    }
+
     @objc private func appearanceChanged() {
         updatePill()
     }
@@ -85,7 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defer { updatingPill = false }
         let appearance = button.effectiveAppearance
         lastAppearanceName = appearance.name
-        button.image = PillRenderer.image(for: store, appearance: appearance)
+        let image = hover.expanded
+            ? PillRenderer.capsule(for: store, appearance: appearance)
+            : PillRenderer.icon(for: store, appearance: appearance)
+        button.image = image
         button.toolTip = store.pillTooltip
     }
 
@@ -131,5 +171,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func menuSettings() {
         store.showSettings = true
         if let popover, !popover.isShown { togglePopover() }
+    }
+}
+
+extension AppDelegate {
+    func popoverDidClose(_ notification: Notification) {
+        hover.recheck()
     }
 }

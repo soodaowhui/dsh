@@ -10,7 +10,7 @@ import AppKit
 /// (see `Palette`) and the image is redrawn whenever that appearance changes.
 enum PillRenderer {
     @MainActor
-    static func image(for store: QuotaStore, appearance: NSAppearance? = nil) -> NSImage {
+    static func capsule(for store: QuotaStore, appearance: NSAppearance? = nil) -> NSImage {
         let items = store.pillItems
         let overall = store.overallAccent
         let resolved = appearance ?? NSApp?.effectiveAppearance ?? NSAppearance(named: .aqua)!
@@ -53,6 +53,57 @@ enum PillRenderer {
                     x: horizontalPadding + dotSize + gap,
                     y: (rect.height - size.height) / 2
                 ))
+                ok = true
+            }
+            return ok
+        }
+    }
+
+    /// The collapsed menu-bar item: a small ring whose fill and colour show the
+    /// worst usage across the enabled accounts.
+    @MainActor
+    static func icon(for store: QuotaStore, appearance: NSAppearance? = nil, size: CGFloat = 18) -> NSImage {
+        let accent = store.menuBarAccent
+        let progress = min(1, max(0, store.worstUsagePercent / 100))
+        let resolved = appearance ?? NSApp?.effectiveAppearance ?? NSAppearance(named: .aqua)!
+
+        return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            var ok = false
+            resolved.performAsCurrentDrawingAppearance {
+                let color = Palette.accent(for: accent)
+                let center = NSPoint(x: rect.midX, y: rect.midY)
+                let strokeWidth = max(1.6, size * 0.16)
+                let radius = min(rect.width, rect.height) / 2 - strokeWidth / 2 - size * 0.04
+
+                let track = NSBezierPath()
+                track.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360)
+                track.lineWidth = strokeWidth
+                color.withAlphaComponent(accent == .neutral ? 0.45 : 0.26).setStroke()
+                track.stroke()
+
+                if progress > 0.001 {
+                    let arc = NSBezierPath()
+                    arc.appendArc(
+                        withCenter: center,
+                        radius: radius,
+                        startAngle: 90,
+                        endAngle: 90 - 360 * progress,
+                        clockwise: true
+                    )
+                    arc.lineWidth = strokeWidth
+                    arc.lineCapStyle = .round
+                    color.setStroke()
+                    arc.stroke()
+                }
+
+                let dot = max(1.4, size * 0.12)
+                color.setFill()
+                NSBezierPath(ovalIn: NSRect(
+                    x: center.x - dot / 2,
+                    y: center.y - dot / 2,
+                    width: dot,
+                    height: dot
+                )).fill()
                 ok = true
             }
             return ok

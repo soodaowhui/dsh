@@ -1,11 +1,12 @@
 # DSH Quota（macOS 菜单栏版）
 
-菜单栏上一个**小胶囊**，常驻显示各个账户的订阅用量 / 余额；**点一下**弹出**完整面板**（每个窗口的进度条、重置时间、刷新与设置）。
+菜单栏上一个**会变色的小圆环**（只占 18pt），把指针移上去展开成**胶囊**显示各个账户的用量 / 余额，**点一下**弹出**完整面板**（每个窗口的进度条、重置时间、刷新与设置）。三个状态，默认不再占满菜单栏。
 
 数据来源、凭据顺序与 DSH 插件 [`dsh-plugin-quota`](..) 完全一致，但这是一个独立的 Swift / SwiftUI 菜单栏 App，不依赖 DSH 运行。它放在仓库的 `macos/` 目录下，插件本身（`lib/`、`locale/`、`cordis.patch.yml` 等）仍在仓库根目录。
 
 ```
-菜单栏：  ● Kimi 0% 45%  ·  Go 0% 3% 25%  ·  DS ¥88.69  ·  Cursor 10%
+默认     ◔                                                  ← 18pt 圆环，颜色 = 最紧的那个账户
+悬停     ● Kimi 0% 45%  ·  Go 0% 3% 25%  ·  DS ¥88.03  ·  Cursor 0%
                         ↓ 单击
 面板：    账户额度                    ⟳  ⚙
           ● Kimi For Coding            5h 3%  每周 5%
@@ -27,6 +28,13 @@
 | Cursor | `api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage`（ConnectRPC） | 总用量 + Auto / API 分桶；有上限时还显示已用金额 |
 
 百分比一律表示「已用」：<80% 绿、80–95% 黄、≥95% 红。每 30 分钟自动刷新，也可点 ⟳ 或右键菜单「立即刷新」。
+
+### 小圆环怎么变色
+
+- 圆环的填充比例 = 所有已启用用量账户里**已用百分比最高**的那个（0% 时只剩底环）。
+- 颜色跟着这个最高值走：**任意一个账户 ≥80%** 变黄、**任意一个 ≥95%** 变红，全部正常就是绿——只要有一个账户快用完，图标就会变色提醒。
+- 查询失败 / 尚未刷新时是**灰色**（表示"不知道"，而不是"用完了"）。
+- 悬停 0.12 秒展开胶囊，移开 0.3 秒收回；面板打开期间保持胶囊，关闭后重新按指针位置判断。
 
 胶囊里每个账户会列出**它实际返回的所有时间窗口**：Kimi For Coding 是 5h + 每周（没有每月），OpenCode Go 是 5h + 每周 + 每月，OpenCode 是预算条数，Cursor 是当期总用量（Auto / API 两个分桶留在面板里，避免胶囊里出现三个含义不同的百分比）；某个窗口没有限额就不显示，不做占位。为了紧凑，胶囊里只显示百分比、不写窗口单位（顺序与接口返回一致：5h → 每周 → 每月），账户名也用了缩写（`Kimi` / `OpenCode` / `Go` / `DS`）；窗口名称与重置时间在面板和胶囊的悬停提示里。
 
@@ -65,6 +73,7 @@ build/DSHQuota.app/Contents/MacOS/DSHQuota --selftest        # 打印每个账�
 build/DSHQuota.app/Contents/MacOS/DSHQuota --credentials     # 打印每个账户解析到的凭据来源（不含密钥）
 build/DSHQuota.app/Contents/MacOS/DSHQuota --render ./render # 把面板/设置/胶囊渲染成 PNG
 build/DSHQuota.app/Contents/MacOS/DSHQuota --probe ./render  # 检查哪些 SwiftUI 元素可离屏渲染
+build/DSHQuota.app/Contents/MacOS/DSHQuota --hover-test      # 图标↔胶囊的状态机断言
 ```
 
 `--render` 还会输出 `pill-on-light.png` / `pill-on-dark.png`（把胶囊画在模拟的浅色 / 深色菜单栏上）并打印一组对比度数字，用来确认文字真的看得清：

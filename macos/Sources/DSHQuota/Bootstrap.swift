@@ -8,6 +8,11 @@ struct DSHQuotaMain {
 
         // Developer modes never touch the menu bar, so the app can be verified
         // from a terminal.
+        if arguments.contains("--hover-test") {
+            _ = NSApplication.shared
+            print(SelfTest.hoverTest())
+            exit(0)
+        }
         if arguments.contains("--credentials") {
             _ = NSApplication.shared
             print(await SelfTest.credentialReport())

@@ -12,6 +12,44 @@ enum SelfTest {
         return store
     }
 
+    /// Exercises the icon <-> capsule decisions without a mouse.
+    @MainActor
+    static func hoverTest() -> String {
+        let hover = MenuBarHover()
+        var inside = false
+        var keep = false
+        var changes = 0
+        hover.pointerInside = { inside }
+        hover.keepExpanded = { keep }
+        hover.onChange = { changes += 1 }
+
+        hover.evaluate(true)
+        let ignoreOutside = !hover.expanded
+
+        inside = true
+        hover.evaluate(true)
+        let expandsInside = hover.expanded
+
+        inside = false
+        keep = true
+        hover.evaluate(false)
+        let staysWhilePanelOpen = hover.expanded
+
+        keep = false
+        hover.evaluate(false)
+        let collapsesOutside = !hover.expanded
+
+        let all = ignoreOutside && expandsInside && staysWhilePanelOpen && collapsesOutside
+        return [
+            "ignore expand while pointer outside: \(ignoreOutside)",
+            "expand when pointer inside: \(expandsInside)",
+            "stay expanded while panel open: \(staysWhilePanelOpen)",
+            "collapse when outside and panel closed: \(collapsesOutside)",
+            "state changes: \(changes)",
+            all ? "HOVER CHECKS PASSED" : "HOVER CHECKS FAILED",
+        ].joined(separator: "\n")
+    }
+
     /// Which credential each account resolves to (labels only, never values).
     @MainActor
     static func credentialReport() async -> String {
@@ -76,7 +114,7 @@ enum SelfTest {
         }
         store.showSettings = false
 
-        let pill = PillRenderer.image(for: store, appearance: NSAppearance(named: .aqua))
+        let pill = PillRenderer.capsule(for: store, appearance: NSAppearance(named: .aqua))
         if write(pill, to: directoryURL.appendingPathComponent("pill.png")) {
             written.append("pill.png")
         }
@@ -86,7 +124,7 @@ enum SelfTest {
         for variant in ["light", "dark"] {
             let appearanceName: NSAppearance.Name = variant == "light" ? .aqua : .darkAqua
             let appearance = NSAppearance(named: appearanceName)!
-            guard let pillImage = Optional(PillRenderer.image(for: store, appearance: appearance)) else { continue }
+            let pillImage = PillRenderer.capsule(for: store, appearance: appearance)
             let background: NSColor = variant == "light"
                 ? NSColor(srgbRed: 0.953, green: 0.953, blue: 0.961, alpha: 1)
                 : NSColor(srgbRed: 0.113, green: 0.137, blue: 0.176, alpha: 1)
@@ -101,6 +139,26 @@ enum SelfTest {
             }
             if write(canvas, to: directoryURL.appendingPathComponent("pill-on-\(variant).png")) {
                 written.append("pill-on-\(variant).png")
+            }
+
+            let iconSize: CGFloat = 54
+            let icon = PillRenderer.icon(for: store, appearance: appearance, size: iconSize)
+            let iconCanvas = NSImage(
+                size: NSSize(width: iconSize + 28, height: iconSize + 16),
+                flipped: false
+            ) { rect in
+                background.setFill()
+                rect.fill()
+                icon.draw(in: NSRect(
+                    x: 14,
+                    y: (rect.height - iconSize) / 2,
+                    width: iconSize,
+                    height: iconSize
+                ))
+                return true
+            }
+            if write(iconCanvas, to: directoryURL.appendingPathComponent("icon-on-\(variant).png")) {
+                written.append("icon-on-\(variant).png")
             }
         }
 

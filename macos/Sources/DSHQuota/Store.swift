@@ -66,6 +66,27 @@ final class QuotaStore: ObservableObject {
         return .success
     }
 
+    /// Colour of the small menu-bar ring: any account running low turns it
+    /// amber (>=80% used) or red (>=95%). A failed lookup is "unknown", not
+    /// "empty", so it gets the neutral colour instead of red.
+    var menuBarAccent: AccentKind {
+        let accounts = enabledIDs.compactMap { snapshots[$0] }
+        guard !accounts.isEmpty else { return .neutral }
+        let usage = accounts.filter { $0.kind == .usage && $0.error == nil }
+        if usage.contains(where: { $0.worstPercent >= 95 }) { return .error }
+        if usage.contains(where: { $0.worstPercent >= 80 }) { return .warning }
+        if accounts.contains(where: { $0.error != nil || $0.loading }) { return .neutral }
+        return .success
+    }
+
+    /// Highest "used" percentage across the enabled usage accounts, for the ring.
+    var worstUsagePercent: Double {
+        enabledIDs.compactMap { snapshots[$0] }
+            .filter { $0.kind == .usage && $0.error == nil }
+            .map(\.worstPercent)
+            .max() ?? 0
+    }
+
     var updatedText: String {
         guard let updatedAt else { return "尚未刷新" }
         return "更新于 " + Format.clock(updatedAt)
